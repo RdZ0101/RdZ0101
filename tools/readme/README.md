@@ -9,11 +9,11 @@ python tools/readme/build.py
 
 | Script | Writes |
 | --- | --- |
-| `hero_dense.py` | `weld-cell-hero.svg`: a ceiling arm welds DOMINIC, then a floor arm welds the signature |
+| `hero_dense.py` | `weld-cell-hero.svg`: a ceiling arm welds DOMINIC while a floor arm spray-paints the signature |
 | `focus.py` | `focus.svg`: the current-focus panel, six modules with pictograms and status lamps |
 | `skills.py` | `skills.svg`: every tool logo as coloured dense ASCII, one row per category |
 | `projects_dense.py` | `project-housing.svg`, `project-traffic.svg` |
-| `city.py` | `city.svg`: the last year of contributions as a 3D skyline (needs network; refreshed daily by `.github/workflows/city.yml`) |
+| `city.py` | `city.svg`: the last year of contributions as an isometric 3D city (vector blocks, not ASCII) (needs network; refreshed daily by `.github/workflows/city.yml`) |
 
 Shared helpers: `dense.py` (the shading model: signed-distance shapes lit from the top left, mapped to the
 character ramp ` .,:-=+*#%@` and a few colour tiers), `asc.py` (discrete frame timing) and `common.py`

@@ -1,31 +1,29 @@
-"""Contribution city: the last year of GitHub contributions as a dense ASCII 3D skyline.
+"""Contribution city: the last year of GitHub contributions as an isometric 3D city.
 
-One building per day (weeks run left to right, weekdays run toward the viewer). Height grows with the
-day's contributions, so the busiest day is the tallest tower. The city rises once on load; a beacon on
-the tallest tower keeps blinking.
+One block per day (weeks run down and to the right, weekdays across), height grows with the day's
+contributions, so the busiest day is the tallest tower. Blocks rise once on load (CSS, so reduced-motion
+viewers get the finished city); a beacon on the tallest tower keeps blinking.
 
 Data: the public contributions page, with the GraphQL API (GITHUB_TOKEN) as a fallback. A scheduled
 workflow (.github/workflows/city.yml) re-renders it daily.
 """
 import datetime as dt
 import json
-import math
 import os
 import re
 import sys
 import urllib.request
 from common import svg_open, write, f
-from dense import css, char_for, runs
+from dense import FONT
 
 USER = os.environ.get("CITY_USER", "RdZ0101")
-CW, CH = 4, 8
-W, H = 1000, 400
-U, UY = 16.0, 0.8         # screen offset per week (right, and up as it recedes)
-VX, VY = -8.0, 7.5        # screen offset per weekday (toward the viewer: left and down)
-FOOT = 0.64               # building footprint as a fraction of the grid
-MAX_H = 230
-X0, Y0 = 84, 300          # screen position of week 0, Sunday, ground level
-
+W, H = 1000, 470
+EW = (11.6, 4.7)          # screen step per week (down-right)
+ED = (9.4, -4.7)          # screen step per weekday (up-right)
+ORIGIN = (318, 206)       # ground position of week 0, Sunday
+FOOT = 0.8                # block footprint as a fraction of a grid step
+MAX_H = 170
+SLAB = 3                  # height of an empty day's tile
 
 # ---------------- data ----------------
 def fetch_graphql(token):
@@ -89,67 +87,68 @@ def streaks(days):
 
 # ---------------- geometry ----------------
 def P(w, d, z=0.0):
-    return (X0 + w * U + d * VX, Y0 - w * UY + d * VY - z)
+    return (ORIGIN[0] + w * EW[0] + d * ED[0], ORIGIN[1] + w * EW[1] + d * ED[1] - z)
 
 
-def inside(poly, x, y):
-    n, hit = len(poly), False
-    for i in range(n):
-        (x1, y1), (x2, y2) = poly[i], poly[(i + 1) % n]
-        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
-            hit = not hit
-    return hit
+def hexc(c):
+    return "#" + "".join(f"{max(0, min(255, round(v))):02x}" for v in c)
 
 
-def fill(cells, poly, shader):
-    xs, ys = [p[0] for p in poly], [p[1] for p in poly]
-    for r in range(int(min(ys) // CH), int(max(ys) // CH) + 1):
-        for c in range(int(min(xs) // CW), int(max(xs) // CW) + 1):
-            px, py = c * CW + CW / 2, r * CH + CH / 2
-            if inside(poly, px, py):
-                v = shader(c, r)
-                if v:
-                    cells[(c, r)] = v
+def mix(a, b, t):
+    return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def city_cells(days):
+STOPS = [(0.0, (92, 36, 14)), (0.45, (242, 101, 34)), (1.0, (255, 200, 110))]
+
+
+def ramp(t):
+    for (t0, c0), (t1, c1) in zip(STOPS, STOPS[1:]):
+        if t <= t1:
+            return mix(c0, c1, (t - t0) / (t1 - t0))
+    return STOPS[-1][1]
+
+
+def poly(pts, fill):
+    return f'<path d="M{" L".join(f"{f(x)} {f(y)}" for x, y in pts)}Z" fill="{fill}"/>'
+
+
+def blocks(days):
     first = dt.date.fromisoformat(days[0][0])
     pad = (first.weekday() + 1) % 7                     # calendar columns start on Sunday
     peak = max(c for _, c in days) or 1
     top_i = max(range(len(days)), key=lambda i: days[i][1])
-    blds = []
+    out, beacon = [], None
+    order = []
     for i, (date, c) in enumerate(days):
         k = i + pad
-        w, d = k // 7, k % 7
-        h = 0 if c == 0 else 5 + (MAX_H - 5) * (c / peak) ** 0.7
-        blds.append((w, d, h, c, i == top_i))
-    # painter's order: far (high on screen) first
-    blds.sort(key=lambda b: P(b[0], b[1])[1])
-    cells = {}
-    beacon = None
-    for w, d, h, c, top in blds:
-        w0, w1, d0, d1 = w, w + FOOT, d, d + FOOT
-        if h == 0:
-            fill(cells, [P(w0, d0), P(w1, d0), P(w1, d1), P(w0, d1)], lambda c_, r_: (".", "d"))
-            continue
-        lvl = math.sqrt(c / max(1, max(x[1] for x in days)))
-        body = ("o", "j") if top else (("g", "w") if lvl > 0.45 else ("d", "g"))
-        side = [P(w0, d0), P(w0, d1), P(w0, d1, h), P(w0, d0, h)]          # left face, in shadow
-        front = [P(w0, d1), P(w1, d1), P(w1, d1, h), P(w0, d1, h)]         # front face, lit
-        roof = [P(w0, d0, h), P(w1, d0, h), P(w1, d1, h), P(w0, d1, h)]
-        fill(cells, side, lambda c_, r_: (":" if r_ % 2 else ".", "d" if not top else "o1"))
-
-        def facade(c_, r_, body=body, top=top, seed=w * 7 + d):
-            lit = (c_ * 3 + r_ * 5 + seed) % 7 == 0
-            if r_ % 2 == 0 and lit:
-                return ("#", "y")
-            return ("=" if r_ % 2 else "|", body[0])
-        fill(cells, front, facade)
-        fill(cells, roof, lambda c_, r_, body=body: ("@" if top else "#", body[1]))
+        order.append((k // 7, k % 7, c, i == top_i))
+    order.sort(key=lambda b: (b[0] - b[1], b[0]))       # far (top of screen) first
+    for w, d, c, top in order:
+        if c == 0:
+            h, base = SLAB, (40, 36, 44)
+        else:
+            lv = (c / peak) ** 0.6
+            h, base = 6 + (MAX_H - 6) * (c / peak) ** 0.75, ramp(lv)
         if top:
-            bx, by = P(w0 + FOOT / 2, d0 + FOOT / 2, h)
-            beacon = (int(bx // CW), int(by // CH) - 1)
-    return cells, beacon, days[top_i]
+            base = (255, 214, 140)
+        A, B, C, D = P(w, d), P(w + FOOT, d), P(w + FOOT, d + FOOT), P(w, d + FOOT)
+        up = lambda p: (p[0], p[1] - h)
+        faces = (poly([A, B, up(B), up(A)], hexc(mix(base, (0, 0, 0), 0.18))) +
+                 poly([B, C, up(C), up(B)], hexc(mix(base, (0, 0, 0), 0.45))) +
+                 poly([up(A), up(B), up(C), up(D)], hexc(mix(base, (255, 255, 255), 0.16))))
+        if c == 0:
+            out.append(faces)
+        else:
+            tile = (40, 36, 44)
+            ut = lambda p: (p[0], p[1] - SLAB)
+            out.append(poly([A, B, ut(B), ut(A)], hexc(mix(tile, (0, 0, 0), 0.18))) +
+                       poly([B, C, ut(C), ut(B)], hexc(mix(tile, (0, 0, 0), 0.45))) +
+                       poly([ut(A), ut(B), ut(C), ut(D)], hexc(mix(tile, (255, 255, 255), 0.16))))
+            delay = 0.25 + w * 0.032 + d * 0.012
+            out.append(f'<g class="b" style="animation-delay:{delay:.2f}s">{faces}</g>')
+        if top:
+            beacon = P(w + FOOT / 2, d + FOOT / 2, h)
+    return "".join(out), beacon, days[top_i]
 
 
 def fmt_date(s):
@@ -159,35 +158,44 @@ def fmt_date(s):
 def build(days=None, total=None):
     if days is None:
         days, total = load()
-    cells, beacon, (bdate, bcount) = city_cells(days)
+    city, (bx, by), (bdate, bcount) = blocks(days)
     cur, longest = streaks(days)
+    active = sum(1 for _, c in days if c)
     plural = lambda n: f"{n} day{'s' if n != 1 else ''}"
-    stats = [(f"{total:,}", "contributions in the last year"), (plural(cur), "current streak"),
-             (plural(longest), "longest streak")]
-    alt = (f"Contribution city: one building per day for the last year, the tallest on {fmt_date(bdate)} with "
-           f"{bcount} contributions. {total:,} contributions in the last year; current streak {cur} days; "
-           f"longest streak {longest} days.")
-    out = svg_open(W, H, "Contribution city", alt, css(CW, CH) + ".s{font-size:13px}.v{font-size:17px;font-weight:700}")
-    city = runs(cells, CW, CH)
-    rows = sorted({r for _, r in cells})
-    top_y, bot_y = rows[0] * CH, (rows[-1] + 1) * CH
-    # the city rises: a black curtain anchored at the top shrinks one text row at a time, uncovering
-    # the skyline from the ground up
-    n = (bot_y - top_y) // CH
-    hs = [f((n - i) * CH) for i in range(n + 1)]
-    kt = ";".join(f"{i / n:.4f}" for i in range(n + 1))
-    curtain = (f'<rect x="0" y="{top_y}" width="{W}" height="{bot_y - top_y}" fill="#000">'
-               f'<animate attributeName="height" calcMode="discrete" begin="0.3s" dur="2.4s" fill="freeze" '
-               f'keyTimes="{kt}" values="{";".join(hs)}"/></rect>')
-    bc, br = beacon
-    blink = (f'<g opacity="0"><animate attributeName="opacity" values="0;1" dur="1.2s" begin="2.8s" '
-             f'repeatCount="indefinite" calcMode="discrete"/>'
-             f'<text x="{bc * CW - 2}" y="{br * CH + 6}" class="s y">*</text></g>')
-    label = (f'<text x="{bc * CW - 10}" y="{br * CH - 6}" text-anchor="end" class="s o">busiest day: '
-             f'{fmt_date(bdate)}, {bcount} contributions</text>')
-    text = '<text x="14" y="386">' + "<tspan class=\"d s\">   /   </tspan>".join(
-        f'<tspan class="v w">{v}</tspan><tspan class="s g"> {k}</tspan>' for v, k in stats) + "</text>"
-    out += f'<g class="live">{city}{curtain}{blink}</g><g class="still">{city}</g>{label}{text}</svg>'
+    alt = (f"Contribution city: an isometric 3D city with one block per day for the last year; taller means more "
+           f"contributions. {total:,} contributions in the last year, {active} active days, busiest day "
+           f"{fmt_date(bdate)} with {bcount}, current streak {plural(cur)}, longest streak {plural(longest)}.")
+    style = (f"text{{font-family:{FONT}}}"
+             ".b{transform-box:fill-box;transform-origin:50% 100%;animation:rise .9s cubic-bezier(.2,.8,.3,1) backwards}"
+             "@keyframes rise{from{transform:scaleY(0)}}"
+             ".lab{animation:appear .5s 2.8s backwards}@keyframes appear{from{opacity:0}}"
+             ".bc{animation:appear .5s 2.8s backwards,blink 1.2s steps(1) 3.3s infinite}@keyframes blink{50%{opacity:0}}"
+             ".k{fill:#F26522;font-size:12px;letter-spacing:2px}.n{fill:#FFE6CC;font-size:46px;font-weight:700}"
+             ".l{fill:#F2A070;font-size:14px}.m{fill:#E3E6EA;font-size:14px;font-weight:600}"
+             ".s{fill:#8A8F98;font-size:12px}")
+    out = svg_open(W, H, "Contribution city", alt, style)
+    out += ('<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+            '<stop offset="0" stop-color="#1c100a"/><stop offset=".6" stop-color="#0a0605"/>'
+            '<stop offset="1" stop-color="#000"/></linearGradient></defs>'
+            f'<rect x="1" y="1" width="{W - 2}" height="{H - 2}" rx="18" fill="url(#bg)" stroke="#5a2f1a"/>')
+    out += city
+    # beacon and busiest-day label
+    out += f'<circle class="bc" cx="{f(bx)}" cy="{f(by - 7)}" r="3.5" fill="#FFE08A"/>'
+    lx = bx - 16
+    out += (f'<g class="lab"><path d="M{f(bx - 4)} {f(by - 8)}L{f(lx)} {f(by - 26)}" stroke="#F26522" fill="none"/>'
+            f'<text x="{f(lx - 4)}" y="{f(by - 30)}" text-anchor="end" class="l">{fmt_date(bdate)}</text></g>')
+    # stats panel
+    big = f"{total / 1000:.1f}K" if total >= 10000 else f"{total:,}"
+    out += (f'<text x="40" y="66" class="k">contribution city</text>'
+            f'<text x="38" y="116" class="n">{big}</text>'
+            f'<text x="40" y="140" class="l">contributions in the last year</text>'
+            f'<text x="40" y="178" class="m">{active} active days</text>'
+            f'<text x="40" y="200" class="m">busiest day: {bcount}</text>'
+            f'<text x="40" y="222" class="m">current streak: {plural(cur)}</text>'
+            f'<text x="40" y="244" class="m">longest streak: {plural(longest)}</text>'
+            f'<text x="40" y="{H - 38}" class="s">@{USER}</text>'
+            f'<text x="40" y="{H - 20}" class="s">every block is a day; taller means more contributions</text>')
+    out += "</svg>"
     return write("city.svg", out)
 
 

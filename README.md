@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./assets/weld-cell-hero.svg" width="100%" alt="Dense ASCII animation of a weld cell: a robot arm hanging from the ceiling welds the letters DOMINIC on a conveyor, then a floor-mounted arm welds the words 'I design systems.' onto a nameplate." />
+  <img src="./assets/weld-cell-hero.svg" width="100%" alt="Dense ASCII animation of a weld cell: a robot arm hanging from the ceiling welds the letters DOMINIC on a conveyor while a floor-mounted arm spray-paints the words 'I design systems.' onto a nameplate." />
 </div>
 
 ### Current focus
@@ -25,4 +25,4 @@
 
 ### Contributions
 
-<img src="./assets/city.svg" width="100%" alt="Contribution city: the last year of GitHub contributions drawn as a 3D ASCII skyline, one building per day; the busiest day is the tallest tower. Updated daily." />
+<img src="./assets/city.svg" width="100%" alt="Contribution city: the last year of GitHub contributions as an isometric 3D city, one block per day; the busiest day is the tallest tower. Updated daily." />

@@ -1,4 +1,5 @@
-"""Dense ASCII hero: a ceiling arm welds DOMINIC on a belt conveyor, then a floor arm welds 'I design systems.'.
+"""Dense ASCII hero: a ceiling arm welds DOMINIC on a belt conveyor while a floor arm spray-paints
+'I design systems.' onto a nameplate.
 
 Everything is drawn with characters on a 5x10 px grid; shading comes from character density.
 """
@@ -13,7 +14,7 @@ random.seed(11)
 CW, CH = 5, 10
 W, H = 1000, 440
 COLS, ROWS = W // CW, H // CH
-DUR = 22.0
+DUR = 18.0
 FPS = 12
 
 # ---------------- layout (px) ----------------
@@ -24,7 +25,7 @@ PITCH = 90                  # letter pitch on the belt (18 cols)
 BELT_Y = 230                # top run y 230..240, bottom run 250..260
 PUL_Y, PUL_R = 245, 15
 PUL_X = (35, 965)
-PLATE = (190, 294, 810, 394)
+PLATE = (190, 294, 810, 398)
 SIG_R0 = 31                 # signature glyph rows; 1 cell per font pixel
 TORCH = 34
 MOTOR = (14, 328, 78, 398)
@@ -71,10 +72,10 @@ COOL = "#E3E6EA"
 class Arm:
     """A two-link arm on a carriage. Floor arms stand on a rail; ceiling arms hang from one."""
 
-    def __init__(self, shoulder_y, rail_y, l1, l2, offset, lo, hi, ceiling, park, torch=TORCH):
+    def __init__(self, shoulder_y, rail_y, l1, l2, offset, lo, hi, ceiling, park, torch=TORCH, tool="torch"):
         self.sy, self.rail_y, self.l1, self.l2 = shoulder_y, rail_y, l1, l2
         self.offset, self.lo, self.hi, self.ceiling = offset, lo, hi, ceiling
-        self.park, self.torch = park, torch
+        self.park, self.torch, self.tool = park, torch, tool
         self.events = [(0.0, park)]
 
     def carriage_for(self, tx):
@@ -119,7 +120,11 @@ class Arm:
             r1, r2, jr = 19, 15, (21, 17, 12)
         cv.paint(capsule(*sh, *el, r1), ORANGE)
         cv.paint(capsule(*el, *wr, r2), ORANGE)
-        cv.paint(capsule(wr[0], wr[1], tip[0], tip[1] - 4, 5), STEEL)                        # torch
+        if self.tool == "spray":                                                             # spray gun
+            cv.paint(capsule(wr[0], wr[1], tip[0], tip[1] - 12, 6), STEEL)
+            cv.paint(box(tip[0] - 7, tip[1] - 14, tip[0] + 7, tip[1] - 2, rad=2, bevel=2), ORANGE, scale=1.1)
+        else:                                                                                # welding torch
+            cv.paint(capsule(wr[0], wr[1], tip[0], tip[1] - 4, 5), STEEL)
         for pt, r in zip((sh, el, wr), jr):
             cv.paint(circle(pt[0], pt[1], r), STEEL, scale=1.05)
             cv.paint(circle(pt[0], pt[1], r * 0.45), ORANGE, scale=1.2)
@@ -145,7 +150,7 @@ class Arm:
 TOP = Arm(shoulder_y=70, rail_y=CEIL_Y + 4, l1=108, l2=108, offset=190, lo=140, hi=870, ceiling=True,
           park=(680.0, 122.0), torch=60)
 BOT = Arm(shoulder_y=376, rail_y=412, l1=180, l2=160, offset=190, lo=130, hi=870, ceiling=False,
-          park=(760.0, 276.0))
+          park=(760.0, 276.0), torch=30, tool="spray")
 
 # ---------------- choreography ----------------
 arcs = []             # (t0, t1, tip)
@@ -173,22 +178,25 @@ for step in range(len(NAME)):
         TOP.at(t, tip)
 WELD_END = t
 TOP.at(t + 0.9, TOP.park)
-BOT.at(t - 0.4, BOT.park)                  # the floor arm sets off while the ceiling arm finishes
-t += 0.4
-BOT.at(t, ((SIG_C0 - 6) * CW, SIG_R0 * CH - 6))
+sprays = []           # (t0, t1, tip)
+t = 0.6
+BOT.at(t, BOT.park)
+SPRAY_Y = SIG_R0 * CH - 14                  # nozzle hovers just above the glyph row
+t += 0.8
+BOT.at(t, ((SIG_C0 - 4) * CW, SPRAY_Y))
 for i, chh in enumerate(SIG):
-    tip = ((SIG_C0 + SIG_X[i] + len(FONT7[chh][0]) / 2) * CW, (SIG_R0 + 3.5) * CH)
-    t += 0.07
+    tip = ((SIG_C0 + SIG_X[i] + len(FONT7[chh][0]) / 2) * CW, SPRAY_Y)
+    t += 0.12
     BOT.at(t, tip)
     if chh != " ":
         sig_times[i] = t
-        arcs.append((t, t + 0.11, tip))
-        t += 0.11
+        sprays.append((t, t + 0.42, tip))
+        t += 0.42
         BOT.at(t, tip)
 SIG_END = t
 t += 0.9
 BOT.at(t, BOT.park)
-PARK_T = t
+PARK_T = max(t, WELD_END + 0.9)
 assert PARK_T < DUR - 1.2, PARK_T
 print("weld end", round(WELD_END, 2), "sig end", round(SIG_END, 2), "park", round(PARK_T, 2))
 
@@ -215,6 +223,25 @@ def arc_frames():
                 r = tr + int(math.sin(ang) * dist / CH) + random.choice((0, 1))
                 cv.cells[(c, r)] = (random.choice("*'.`+"), random.choice("yyj"))
             out.append(frame(runs(cv.cells, CW, CH, gap=0), [(tt, b)], DUR))
+            tt = b
+    return "".join(out)
+
+
+def spray_frames():
+    """Paint mist: a cone of fine characters fanning down from the nozzle over the glyph being painted."""
+    out = []
+    for (t0, t1, tip) in sprays:
+        tt = t0
+        while tt < t1 - 1e-6:
+            b = min(t1, tt + 1 / FPS)
+            cv = Canvas(CW, CH)
+            tc, tr = int(tip[0] // CW), int(tip[1] // CH)
+            for dr in range(1, 9):
+                half = 1 + dr * 0.55
+                for dc in range(-int(half) - 1, int(half) + 2):
+                    if abs(dc) <= half and random.random() < 0.55 - dr * 0.03:
+                        cv.cells[(tc + dc, tr + dr)] = (random.choice(".,:'`"), random.choice(("j", "o", "y")))
+            out.append(frame(runs(cv.cells, CW, CH, gap=1), [(tt, b)], DUR))
             tt = b
     return "".join(out)
 
@@ -255,7 +282,7 @@ def static_canvas():
     cv.paint(capsule(MOTOR_C[0] + 12, MOTOR_C[1], PUL_X[0] + 14, PUL_Y, 2), DIMSTEEL)
     # nameplate the signature gets welded onto
     x0, y0, x1, y1 = PLATE
-    cv.paint(box(x0, y0, x1, y1, rad=6, bevel=7), STEEL, scale=0.7, hollow=True)
+    cv.paint(box(x0, y0, x1, y1, rad=6, bevel=7), STEEL, scale=0.78, amb=0.62, dif=0.5, hollow=True)
     for x, y in ((x0 + 14, y0 + 13), (x1 - 14, y0 + 13), (x0 + 14, y1 - 13), (x1 - 14, y1 - 13)):
         cv.paint(circle(x, y, 5), STEEL)
     for r, row in enumerate(FONT7[">"]):
@@ -367,8 +394,9 @@ def signature_live():
         cells = glyph_cells(chh, i)
         tw = sig_times[i]
         out += f'<g>{discrete([(0, tw)], DUR)}{runs({k: (".", "d") for k in cells}, CW, CH)}</g>'
-        out += (f'<g opacity="0" fill="#FFFFFF">{discrete([(tw, DUR)], DUR)}{hot_fill(tw)}'
-                f'{runs({k: (v, None) for k, v in cells.items()}, CW, CH, cls_override="")}</g>')
+        coats = ((tw, tw + 0.14, ":", "o1"), (tw + 0.14, tw + 0.28, "+", "o"), (tw + 0.28, DUR, "#", "o"))
+        for a, b, chh_, cls in coats:
+            out += frame(runs({k: (chh_, cls) for k in cells}, CW, CH), [(a, b)], DUR)
     cur_iv, tt = [], SIG_END + 0.3
     while tt < DUR - 0.2:
         cur_iv.append((tt, tt + 0.45))
@@ -381,19 +409,19 @@ def signature_live():
 def signature_still():
     cells = {}
     for i, chh in enumerate(SIG):
-        cells.update({k: ("#", "w") for k in glyph_cells(chh, i)})
+        cells.update({k: ("#", "o") for k in glyph_cells(chh, i)})
     return runs(cells, CW, CH)
 
 
 def build():
-    out = svg_open(W, H, "Robot arms welding DOMINIC",
+    out = svg_open(W, H, "Robot arms welding and painting",
                    "Dense ASCII animation: a robot arm hanging from the ceiling welds the letters DOMINIC on a "
-                   "belt conveyor, then a floor-mounted arm welds the words I design systems onto a nameplate.",
+                   "belt conveyor while a floor-mounted arm spray-paints the words I design systems onto a nameplate.",
                    css(CW, CH) + "path{fill:#000}")
     out += runs(static_canvas(), CW, CH)
     top, n1 = TOP.frames()
     bot, n2 = BOT.frames()
-    out += f'<g class="live">{belt_live()}{letters_live()}{signature_live()}{top}{bot}{arc_frames()}</g>'
+    out += f'<g class="live">{belt_live()}{letters_live()}{signature_live()}{top}{bot}{arc_frames()}{spray_frames()}</g>'
     still = belt_state(0) + letters_still() + signature_still()
     for arm in (TOP, BOT):
         park = arm.canvas(arm.park)
