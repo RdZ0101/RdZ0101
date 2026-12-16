@@ -9,19 +9,26 @@ python tools/readme/build.py
 
 | Script | Writes |
 | --- | --- |
-| `hero_ascii.py` | `weld-cell-hero.svg`: the character-drawn arm welding DOMINIC and the signature |
-| `stack_ascii.py` | `stack-*.svg`: logo tiles sliding along an ASCII belt |
-| `projects_ascii.py` | `project-housing.svg`, `project-traffic.svg` |
+| `hero_dense.py` | `weld-cell-hero.svg`: a ceiling arm welds DOMINIC, then a floor arm welds the signature |
+| `focus.py` | `focus.svg`: the current-focus panel, six modules with pictograms and status lamps |
+| `skills.py` | `skills.svg`: every tool logo as coloured dense ASCII, one row per category |
+| `projects_dense.py` | `project-housing.svg`, `project-traffic.svg` |
+| `city.py` | `city.svg`: the last year of contributions as a 3D skyline (needs network; refreshed daily by `.github/workflows/city.yml`) |
 
-Shared helpers: `common.py` (palette, `svg_open`, the `Track` keyframe helper, `write`) and
-`asc.py` (the monospace cell grid and text-run rendering).
+Shared helpers: `dense.py` (the shading model: signed-distance shapes lit from the top left, mapped to the
+character ramp ` .,:-=+*#%@` and a few colour tiers), `asc.py` (discrete frame timing) and `common.py`
+(palette, `svg_open`, the `Track` keyframe helper, `write`).
 
 ## Common edits
 
-- **Tools in the stack rows:** edit `ROWS` in `icons.py`. Add the matching devicon SVG to `icons/`
-  (for example `icons/rust-original.svg` from devicon).
-- **Project cards:** the titles, tags and descriptions are at the bottom of `projects_ascii.py`.
-- **Hero text:** the name letters and the signature line are near the top of `hero_ascii.py`.
+- **Tools in the skills image:** edit `ROWS` in `icons.py` and add the devicon SVG to `icons/`. Then
+  re-sample the logos: run `python -m http.server` from the repo root, open
+  `http://localhost:8000/tools/readme/raster.html`, run `await rasterize()` in the browser console, and save
+  the result over `icons_grid.json`. Also add the new name to `icons/index.json`.
+- **Project cards:** titles, tags and descriptions are in `projects_dense.py`.
+- **Current focus:** the six entries are `ITEMS` at the top of `focus.py`.
+- **Hero text:** `NAME` and `SIG` near the top of `hero_dense.py`. New letters need glyphs in `FONT5`
+  (name) or `FONT7` (signature).
 
 GitHub renders these through `<img>`, so they use only CSS and SMIL animation: no scripts, web fonts or
 external images. Each SVG shows a static final frame when the viewer prefers reduced motion.

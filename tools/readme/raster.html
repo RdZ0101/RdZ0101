@@ -1,0 +1,47 @@
+<!doctype html>
+<!--
+  Samples every logo in icons/ onto the dense ASCII grid used by skills.py and returns JSON.
+  Serve the repo root (python -m http.server), open /tools/readme/raster.html, then run
+  `await rasterize()` in the console and save the result as tools/readme/icons_grid.json.
+-->
+<meta charset="utf-8">
+<script>
+const GRID_C = 20, GRID_R = 10;     // cells per logo (4x8 px cells -> 80x80 px)
+const SS = 8;                       // supersampling per cell axis
+async function load(name) {
+  const img = new Image();
+  img.src = `icons/${name}.svg`;
+  await img.decode();
+  return img;
+}
+async function rasterize() {
+  const names = await (await fetch('icons/index.json')).json();
+  const W = GRID_C * SS, H = GRID_R * SS * 2;      // cells are twice as tall as wide
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const g = cv.getContext('2d');
+  const out = {};
+  for (const n of names) {
+    const img = await load(n);
+    g.clearRect(0, 0, W, H);
+    g.drawImage(img, 0, 0, W, H);
+    const px = g.getImageData(0, 0, W, H).data;
+    const rows = [];
+    for (let r = 0; r < GRID_R; r++) {
+      const row = [];
+      for (let c = 0; c < GRID_C; c++) {
+        let a = 0, rr = 0, gg = 0, bb = 0, n2 = 0;
+        for (let y = r * SS * 2; y < (r + 1) * SS * 2; y++)
+          for (let x = c * SS; x < (c + 1) * SS; x++) {
+            const i = (y * W + x) * 4, al = px[i + 3] / 255;
+            a += al; rr += px[i] * al; gg += px[i + 1] * al; bb += px[i + 2] * al; n2++;
+          }
+        const hex = a ? [rr, gg, bb].map(v => Math.round(v / a).toString(16).padStart(2, '0')).join('') : '000000';
+        row.push(hex + Math.min(9, Math.round(a / n2 * 9)));
+      }
+      rows.push(row.join(' '));
+    }
+    out[n] = rows;
+  }
+  return out;
+}
+</script>
